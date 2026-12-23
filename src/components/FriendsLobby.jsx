@@ -13,7 +13,7 @@ import {
 } from "../utils/roomSync.js";
 import { ArrowLeftIcon, CopyIcon, ShuffleIcon, TrophyIcon, UsersIcon } from "./Icons.jsx";
 
-const COUNTS = [10, 15, 25];
+const COUNTS = [10, 15, 20];
 
 const friendlyError = (err) => {
   const msg = err?.message || "";

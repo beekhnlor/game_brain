@@ -66,7 +66,7 @@ export default function App() {
     } else if (rCode) {
       setInviteCode(rCode.toUpperCase());
       const c = Number(params.get("count"));
-      if ([10, 15, 25].includes(c)) setInviteCount(c);
+      if ([10, 15, 20].includes(c)) setInviteCount(c);
       setStage("friends_lobby");
     }
   }, []);
@@ -221,7 +221,7 @@ export default function App() {
           >
             <div className="room-card-head">
               <UserIcon />
-              <span className="room-pill">25 ข้อ</span>
+              <span className="room-pill">20 ข้อ</span>
             </div>
             <h2>เล่นคนเดียว</h2>
             <p>จับเวลาข้อละ 1 นาที + สแกนสมอง</p>
