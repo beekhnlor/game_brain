@@ -13,7 +13,7 @@ const progressAt = (t) => {
   return Math.round(p0 + ((p1 - p0) * (t - t0)) / (t1 - t0));
 };
 
-export default function Scan({ onDone }) {
+export default function Scan({ onDone, scanSteps }) {
   const [percent, setPercent] = useState(0);
 
   useEffect(() => {
@@ -30,7 +30,8 @@ export default function Scan({ onDone }) {
     return () => clearInterval(timer);
   }, []);
 
-  const step = config.scanSteps.findLast((s) => percent >= s.at);
+  const steps = scanSteps || config.scanSteps;
+  const step = steps.findLast((s) => percent >= s.at);
 
   return (
     <section className="card">

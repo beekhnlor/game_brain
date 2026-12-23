@@ -19,7 +19,7 @@ const overlaps = (a, b, gap) =>
   a.top < b.bottom + gap &&
   a.top + a.height > b.top - gap;
 
-export default function GiveUpModal({ onContinue }) {
+export default function GiveUpModal({ onContinue, t }) {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dodges, setDodges] = useState(0);
   const slot = useRef(null);
@@ -92,7 +92,8 @@ export default function GiveUpModal({ onContinue }) {
     runAway({ x: e.clientX, y: e.clientY });
   };
 
-  const { giveUp, giveUpTeases } = config;
+  const giveUp = t?.giveUp || config.giveUp;
+  const giveUpTeases = t?.giveUpTeases || config.giveUpTeases;
   const label = dodges === 0 ? giveUp.giveUpBtn : giveUpTeases[(dodges - 1) % giveUpTeases.length];
 
   return (

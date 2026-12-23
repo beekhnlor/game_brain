@@ -19,7 +19,7 @@ const overlaps = (a, b, gap) =>
   a.top < b.bottom + gap &&
   a.top + a.height > b.top - gap;
 
-export default function RunawayQuestion({ title, note, yes, no, onYes }) {
+export default function RunawayQuestion({ title, note, yes, no, teases: teasesProp, onYes }) {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dodges, setDodges] = useState(0);
   const slot = useRef(null); // ตำแหน่งเดิมของปุ่ม "ไม่"
@@ -83,7 +83,7 @@ export default function RunawayQuestion({ title, note, yes, no, onYes }) {
     runAway({ x: e.clientX, y: e.clientY });
   };
 
-  const teases = config.noTeases;
+  const teases = teasesProp || config.noTeases;
   const label = dodges === 0 ? no : teases[(dodges - 1) % teases.length];
 
   return (

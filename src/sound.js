@@ -1,9 +1,19 @@
 // ระบบเสียงเอฟเฟกต์ (Web Audio API) + เสียงคนพูดด่า (Web Speech API ภาษาไทย)
 const KEY = "brain-scan-muted";
+const RATE_KEY = "brain-scan-voice-rate";
 let ctx = null;
 let master = null;
 let speechTimer = null;
 let activeUtterance = null; // เก็บ reference กัน Garbage Collector ตัดเสียงกลางประโยค
+let voiceRate = (() => {
+  try {
+    const saved = Number(localStorage.getItem(RATE_KEY));
+    if (saved >= 0.7 && saved <= 1.6) return saved;
+  } catch {
+    // ignore
+  }
+  return 1.15;
+})();
 let muted = (() => {
   try {
     return localStorage.getItem(KEY) === "1";
@@ -61,27 +71,39 @@ const tone = (freq, duration, type = "triangle", volume = 0.3, delay = 0, endFre
 // ===== เสียงคนพูด (SpeechSynthesis) =====
 const hasSpeech = () => typeof window !== "undefined" && "speechSynthesis" in window;
 
-let cachedVoice = null;
-const pickThaiVoice = () => {
+const pickVoice = (lang = "th") => {
   if (!hasSpeech()) return null;
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return null;
+  if (lang === "en") {
+    const en = voices.filter((v) => v.lang?.toLowerCase().startsWith("en"));
+    return (
+      en.find((v) => /natural|neural|online/i.test(v.name) && /en-us/i.test(v.lang)) ||
+      en.find((v) => /natural|neural|online/i.test(v.name)) ||
+      en.find((v) => v.lang?.toLowerCase().startsWith("en-us")) ||
+      en[0] ||
+      null
+    );
+  }
+  if (lang === "lo") {
+    const lo = voices.filter((v) => v.lang?.toLowerCase().startsWith("lo"));
+    if (lo.length) return lo[0];
+    // ถ้าเครื่องไม่มีเสียงอ่านภาษาลาว ให้ใช้เสียงไทยใกล้เคียงสุดแทน
+  }
   const thai = voices.filter((v) => v.lang?.toLowerCase().startsWith("th"));
   if (!thai.length) return null;
-  // เลือกเสียงไทยที่คมชัดและนิ่งที่สุด (บน Edge จะได้ Niwat/Premwadee Online Natural)
-  cachedVoice =
+  return (
     thai.find((v) => /natural|neural|online/i.test(v.name) && /niwat/i.test(v.name)) ||
     thai.find((v) => /natural|neural|online/i.test(v.name)) ||
     thai.find((v) => v.lang.toLowerCase() === "th-th") ||
-    thai[0];
-  return cachedVoice;
+    thai[0]
+  );
 };
 
 if (hasSpeech()) {
-  pickThaiVoice();
+  window.speechSynthesis.getVoices();
   window.speechSynthesis.addEventListener?.("voiceschanged", () => {
-    cachedVoice = null;
-    pickThaiVoice();
+    window.speechSynthesis.getVoices();
   });
 }
 
@@ -112,7 +134,20 @@ export const stopSpeech = () => {
   }
 };
 
-export const speakRoast = (text, { delay = 520, rate = 0.96, pitch = 1.0, onEnd } = {}) => {
+export const getVoiceRate = () => voiceRate;
+
+export const setVoiceRate = (val) => {
+  const next = Math.min(1.6, Math.max(0.7, Number(val) || 1.15));
+  voiceRate = next;
+  try {
+    localStorage.setItem(RATE_KEY, String(next));
+  } catch {
+    // ignore
+  }
+  return next;
+};
+
+export const speakRoast = (text, { delay = 380, rate = voiceRate, pitch = 1.0, lang = "th", onEnd } = {}) => {
   if (muted || !text || !hasSpeech()) {
     onEnd?.();
     return;
@@ -140,8 +175,8 @@ export const speakRoast = (text, { delay = 520, rate = 0.96, pitch = 1.0, onEnd 
     if (muted) return finish();
     try {
       const u = new SpeechSynthesisUtterance(spoken);
-      const voice = cachedVoice || pickThaiVoice();
-      u.lang = voice?.lang || "th-TH";
+      const voice = pickVoice(lang);
+      u.lang = voice?.lang || (lang === "en" ? "en-US" : lang === "lo" ? "lo-LA" : "th-TH");
       if (voice) u.voice = voice;
       // rate 0.96 + pitch 1.0 ทำให้เสียงไทย Neural อ่านชัดทุกพยางค์ ไม่รีบ ไม่กลืนคำ
       // ไม่เรียก speechSynthesis.resume() วนซ้ำ เพราะบน Edge จะทำให้เสียงกระตุก/ขาดช่วง

@@ -14,11 +14,12 @@ export function buildShuffledQuiz(questions, count = questions.length) {
   return shuffle(questions)
     .slice(0, limit)
     .map((q) => {
-      const tagged = q.choices.map((text, idx) => ({ text, isCorrect: idx === q.answer }));
+      const tagged = q.choices.map((text, idx) => ({ text, idx, isCorrect: idx === q.answer }));
       const mixed = shuffle(tagged);
       return {
         ...q,
         choices: mixed.map((c) => c.text),
+        choiceOrder: mixed.map((c) => c.idx),
         answer: mixed.findIndex((c) => c.isCorrect),
       };
     });

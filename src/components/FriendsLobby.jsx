@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { playClick } from "../sound.js";
+import { getText } from "../i18n.js";
 import {
   buildInviteUrl,
   createRoom,
@@ -23,10 +24,11 @@ const friendlyError = (err) => {
   if (msg.includes("permission denied")) {
     return "สิทธิ์การเข้าถึงตารางยังไม่เปิด — กรุณากด Run โค้ด SQL ที่มีคำสั่ง grant อีกครั้ง";
   }
-  return msg || "เชื่อมต่อไม่สำเร็จ กรุณาลองอีกครั้ง";
+  return msg || "Connection failed. Please try again.";
 };
 
-export default function FriendsLobby({ initialCode = "", initialCount = 10, onBack, onStartGame, onOpenBoard }) {
+export default function FriendsLobby({ initialCode = "", initialCount = 10, onBack, onStartGame, onOpenBoard, t: tProp }) {
+  const t = tProp || getText("th");
   const [tab, setTab] = useState(initialCode ? "join" : "create");
   const [name, setName] = useState("");
   const [codeInput, setCodeInput] = useState(initialCode.toUpperCase());
@@ -44,7 +46,6 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
     return subscribeRoom(room.code, (nextRoom) => {
       setRoom(nextRoom);
       setCount(nextRoom.count);
-      // ถ้าหัวห้องกดเริ่มแข่งแล้ว ให้เพื่อนที่รออยู่ในห้องนี้เริ่มเล่นพร้อมกันอัตโนมัติ!
       if (!isHost && nextRoom.status === "playing" && localPlayerIds.length > 0) {
         const queue = nextRoom.players.filter((p) => localPlayerIds.includes(p.id));
         if (queue.length > 0) onStartGame({ room: nextRoom, queue, asGuest: true });
@@ -54,7 +55,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return setError("กรอกชื่อของคุณก่อนนะครับ");
+    if (!name.trim()) return setError(t.errNeedName);
     setError("");
     setBusy(true);
     playClick();
@@ -73,8 +74,8 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
   const handleJoin = async (e) => {
     e.preventDefault();
     const cleanCode = codeInput.trim().toUpperCase();
-    if (!name.trim()) return setError("กรอกชื่อของคุณก่อนนะครับ");
-    if (cleanCode.length < 3) return setError("กรอกรหัสห้องให้ถูกต้อง (เช่น K7M4)");
+    if (!name.trim()) return setError(t.errNeedName);
+    if (cleanCode.length < 3) return setError(t.errNeedCode);
     setError("");
     setBusy(true);
     playClick();
@@ -161,10 +162,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
       const queue = localPlayerIds.length
         ? latest.players.filter((p) => localPlayerIds.includes(p.id))
         : latest.players.slice(0, 1);
-      if (!queue.length) {
-        setError("ต้องมีผู้เล่นอย่างน้อย 1 คน");
-        return;
-      }
+      if (!queue.length) return;
       await onStartGame({ room: latest, queue, asGuest: !isHost });
     } catch (err) {
       setError(friendlyError(err));
@@ -180,27 +178,27 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
       <div className="lobby-top">
         <button type="button" className="back-btn" onClick={() => { playClick(); onBack(); }}>
           <ArrowLeftIcon />
-          หน้าแรก
+          {t.home}
         </button>
         <span className="room-tag">
           <UsersIcon />
-          ห้องจอยกับเพื่อน
+          {t.friendsTag}
         </span>
       </div>
 
       {isCloudEnabled && (
         <div className="online-badge" role="status">
           <span className="online-dot" aria-hidden="true" />
-          ออนไลน์เรียลไทม์ • จอยข้ามมือถือได้จริง
+          {t.onlineBadge}
         </div>
       )}
 
       {!room ? (
         <>
-          <h1>เล่นแข่งกับเพื่อน</h1>
+          <h1>{t.friendsHeading}</h1>
           <p className="note shuffle-note">
             <ShuffleIcon />
-            สลับลำดับคำถามและตัวเลือก A/B/C แยกกันทุกคน
+            {t.shuffleNote}
           </p>
 
           <div className="tab-switch" role="tablist">
@@ -211,7 +209,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
               className={tab === "create" ? "tab-btn active" : "tab-btn"}
               onClick={() => { playClick(); setTab("create"); setError(""); }}
             >
-              สร้างห้องใหม่
+              {t.tabCreate}
             </button>
             <button
               type="button"
@@ -220,17 +218,17 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
               className={tab === "join" ? "tab-btn active" : "tab-btn"}
               onClick={() => { playClick(); setTab("join"); setError(""); }}
             >
-              เข้าร่วมห้อง
+              {t.tabJoin}
             </button>
           </div>
 
           <form className="lobby-form" onSubmit={tab === "create" ? handleCreate : handleJoin}>
             <label className="field">
-              <span>ชื่อของคุณ</span>
+              <span>{t.yourName}</span>
               <input
                 type="text"
                 maxLength={18}
-                placeholder="เช่น มินท์, ก้อง, ต้น"
+                placeholder={t.namePlaceholder}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -238,11 +236,11 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
 
             {tab === "join" ? (
               <label className="field">
-                <span>รหัสห้อง (4 ตัว)</span>
+                <span>{t.roomCodeLabel}</span>
                 <input
                   type="text"
                   maxLength={6}
-                  placeholder="เช่น K7M4"
+                  placeholder="K7M4"
                   className="code-input"
                   value={codeInput}
                   onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
@@ -250,7 +248,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
               </label>
             ) : (
               <div className="field">
-                <span>จำนวนคำถาม</span>
+                <span>{t.questionCount}</span>
                 <div className="count-pills">
                   {COUNTS.map((n) => (
                     <button
@@ -259,7 +257,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
                       className={count === n ? "count-pill active" : "count-pill"}
                       onClick={() => handleChangeCount(n)}
                     >
-                      {n} ข้อ
+                      {n} {t.countUnit}
                     </button>
                   ))}
                 </div>
@@ -269,38 +267,30 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
             {error && <p className="form-error" role="alert">{error}</p>}
 
             <button type="submit" disabled={busy} className="btn btn-yes solo full-btn">
-              {busy ? "กำลังเชื่อมต่อ..." : tab === "create" ? "สร้างห้องเลย!" : "เข้าห้องเลย!"}
+              {busy ? t.connecting : tab === "create" ? t.createBtn : t.joinBtn}
             </button>
           </form>
         </>
       ) : (
         <>
           <div className="room-code-box">
-            <span className="code-label">รหัสห้อง (ส่งให้เพื่อนกรอกเข้าได้เลย)</span>
+            <span className="code-label">{t.codeBoxLabel}</span>
             <strong className="code-value">{room.code}</strong>
             <div className="code-actions">
-              <button
-                type="button"
-                className="mini-btn"
-                onClick={() => copyText(room.code, "code")}
-              >
+              <button type="button" className="mini-btn" onClick={() => copyText(room.code, "code")}>
                 <CopyIcon />
-                {copied === "code" ? "คัดลอกรหัสแล้ว!" : "คัดลอกรหัส"}
+                {copied === "code" ? t.copiedCode : t.copyCode}
               </button>
-              <button
-                type="button"
-                className="mini-btn alt"
-                onClick={() => copyText(buildInviteUrl(room.code, room.count), "link")}
-              >
+              <button type="button" className="mini-btn alt" onClick={() => copyText(buildInviteUrl(room.code, room.count), "link")}>
                 <CopyIcon />
-                {copied === "link" ? "คัดลอกลิงก์แล้ว!" : "คัดลอกลิงก์เชิญ"}
+                {copied === "link" ? t.copiedLink : t.copyLink}
               </button>
             </div>
           </div>
 
           {isHost && (
             <div className="field compact-field">
-              <span>จำนวนคำถาม</span>
+              <span>{t.questionCount}</span>
               <div className="count-pills">
                 {COUNTS.map((n) => (
                   <button
@@ -309,7 +299,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
                     className={count === n ? "count-pill active" : "count-pill"}
                     onClick={() => handleChangeCount(n)}
                   >
-                    {n} ข้อ
+                    {n} {t.countUnit}
                   </button>
                 ))}
               </div>
@@ -318,38 +308,28 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
 
           <div className="roster-box">
             <div className="roster-head">
-              <b>ผู้เล่นในห้อง ({room.players.length})</b>
+              <b>{t.playersCount} ({room.players.length})</b>
               {hasScores && (
                 <button type="button" className="text-link-btn" onClick={() => onOpenBoard(room)}>
                   <TrophyIcon />
-                  ดูสกอร์บอร์ด
+                  {t.viewBoard}
                 </button>
               )}
             </div>
             <ul className="roster-list">
               {room.players.map((p, idx) => (
-                <motion.li
-                  key={p.id}
-                  className="roster-item"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                >
+                <motion.li key={p.id} className="roster-item" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
                   <span className="roster-num">{idx + 1}</span>
                   <span className="roster-name">{p.name}</span>
                   {p.finished ? (
                     <span className="roster-badge done">{p.score}/{p.total}</span>
                   ) : localPlayerIds.includes(p.id) ? (
-                    <span className="roster-badge">เครื่องนี้</span>
+                    <span className="roster-badge">{t.thisDevice}</span>
                   ) : (
-                    <span className="roster-badge online">ออนไลน์</span>
+                    <span className="roster-badge online">{t.online}</span>
                   )}
                   {room.players.length > 1 && localPlayerIds.includes(p.id) && (
-                    <button
-                      type="button"
-                      className="remove-x"
-                      onClick={() => handleRemove(p.id)}
-                      aria-label={`ลบ ${p.name}`}
-                    >
+                    <button type="button" className="remove-x" onClick={() => handleRemove(p.id)} aria-label={`Remove ${p.name}`}>
                       ×
                     </button>
                   )}
@@ -361,11 +341,11 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
               <input
                 type="text"
                 maxLength={18}
-                placeholder="เพิ่มเพื่อนเล่นเครื่องเดียวกัน..."
+                placeholder={t.addFriendPlaceholder}
                 value={friendName}
                 onChange={(e) => setFriendName(e.target.value)}
               />
-              <button type="submit" disabled={busy} className="mini-btn add-btn">+ เพิ่ม</button>
+              <button type="submit" disabled={busy} className="mini-btn add-btn">{t.addBtn}</button>
             </form>
           </div>
 
@@ -373,19 +353,15 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
 
           <button type="button" disabled={busy} className="btn btn-yes solo full-btn" onClick={handleStart}>
             {busy
-              ? "กำลังเริ่มเกม..."
+              ? t.starting
               : localPlayerIds.length > 1
-                ? `เริ่มแข่ง ${localPlayerIds.length} คน (สลับข้ออัตโนมัติ)`
+                ? t.startFriendsLocal(localPlayerIds.length)
                 : isHost
-                  ? "เริ่มแข่งพร้อมกันเลย!"
-                  : "เริ่มทำคำถาม (สลับข้ออัตโนมัติ)"}
+                  ? t.startFriendsHost
+                  : t.startFriendsGuest}
           </button>
 
-          <p className="sync-hint">
-            {isHost
-              ? "เมื่อกดเริ่มแข่ง เพื่อนทุกคนที่เปิดรอในห้องนี้จะเข้าหน้าคำถามพร้อมกันอัตโนมัติ"
-              : "รอหัวห้องกดเริ่มแข่ง หรือกดเริ่มทำคำถามเองได้เลย สกอร์บอร์ดอัปเดตสดอัตโนมัติ!"}
-          </p>
+          <p className="sync-hint">{isHost ? t.hostHint : t.guestHint}</p>
         </>
       )}
     </section>

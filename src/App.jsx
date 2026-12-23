@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import confetti from "canvas-confetti";
 import { config } from "./config.js";
-import { isMuted, playClick, playFanfare, setMuted, stopSpeech } from "./sound.js";
-import { playTestChime } from "./sound.js";
+import { getSavedLang, getText, saveLang } from "./i18n.js";
+import { getVoiceRate, isMuted, playClick, playFanfare, playTestChime, setMuted, setVoiceRate, stopSpeech } from "./sound.js";
 import { buildShuffledQuiz } from "./utils/shuffle.js";
 import {
   fetchRoom,
@@ -13,13 +13,14 @@ import {
   updatePlayerProgress,
 } from "./utils/roomSync.js";
 import Backdrop from "./components/Backdrop.jsx";
-import { BrandMark, SoundIcon, UserIcon, UsersIcon } from "./components/Icons.jsx";
+import { BrandMark, SettingsIcon, SoundIcon, UserIcon, UsersIcon } from "./components/Icons.jsx";
 import Head from "./components/Head.jsx";
 import Questions from "./components/Questions.jsx";
 import Scan from "./components/Scan.jsx";
 import RunawayQuestion from "./components/RunawayQuestion.jsx";
 import FriendsLobby from "./components/FriendsLobby.jsx";
 import Scoreboard, { ScoreboardTable } from "./components/Scoreboard.jsx";
+import SettingsModal from "./components/SettingsModal.jsx";
 
 const page = {
   initial: { opacity: 0, y: 40, rotate: -1.5 },
@@ -27,13 +28,13 @@ const page = {
   exit: { opacity: 0, y: -32, rotate: 1.5, transition: { duration: 0.22 } },
 };
 
-// ลำดับหน้า:
-// ห้องเล่นคนเดียว: start -> questions -> scan -> result -> bill -> done
-// ห้องจอยกับเพื่อน: start -> friends_lobby -> friends_play -> (friends_handoff) -> friends_result
 export default function App() {
   const [stage, setStage] = useState("start");
   const [score, setScore] = useState(0);
   const [muted, setMutedState] = useState(() => isMuted());
+  const [lang, setLangState] = useState(() => getSavedLang());
+  const [voiceRate, setVoiceRateState] = useState(() => getVoiceRate());
+  const [showSettings, setShowSettings] = useState(false);
 
   // state สำหรับห้องจอยกับเพื่อน
   const [inviteCode, setInviteCode] = useState("");
@@ -43,6 +44,13 @@ export default function App() {
   const [turnIdx, setTurnIdx] = useState(0);
   const [turnQuestions, setTurnQuestions] = useState([]);
   const [lastPlayer, setLastPlayer] = useState(null);
+
+  const t = getText(lang);
+
+  useEffect(() => {
+    saveLang(lang);
+    document.title = t.brand;
+  }, [lang, t.brand]);
 
   // อ่านพารามิเตอร์ลิงก์เชิญหรือแชร์คะแนนตอนเปิดเว็บ
   useEffect(() => {
@@ -71,7 +79,6 @@ export default function App() {
     }
   }, []);
 
-  // ซิงค์ห้องแบบเรียลไทม์ข้ามแท็บ
   useEffect(() => {
     if (!room?.code) return;
     return subscribeRoom(room.code, (nextRoom) => setRoom(nextRoom));
@@ -81,9 +88,8 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [stage, turnIdx]);
 
-  const { start, result, ranks, bill, done } = config;
-  const link = `https://wa.me/${config.whatsapp}?text=${encodeURIComponent(config.whatsappText)}`;
-  const rank = ranks.findLast((r) => score >= r.min) ?? ranks[0];
+  const link = `https://wa.me/${config.whatsapp}?text=${encodeURIComponent(t.whatsappText)}`;
+  const rank = t.ranks.findLast((r) => score >= r.min) ?? t.ranks[0];
   const currentPlayer = playQueue[turnIdx] || null;
   const nextPlayer = playQueue[turnIdx + 1] || null;
 
@@ -91,6 +97,15 @@ export default function App() {
     const next = setMuted(!muted);
     setMutedState(next);
     if (!next) playTestChime();
+  };
+
+  const changeLang = (code) => {
+    stopSpeech();
+    setLangState(code);
+  };
+
+  const changeVoiceRate = (val) => {
+    setVoiceRateState(setVoiceRate(val));
   };
 
   const goHome = () => {
@@ -142,14 +157,13 @@ export default function App() {
       finished: true,
     });
     if (updated) setRoom(updated);
-    const finishedPlayer = {
+    setLastPlayer({
       ...currentPlayer,
       score: points,
       total: turnQuestions.length,
       totalTime,
       finished: true,
-    };
-    setLastPlayer(finishedPlayer);
+    });
 
     if (turnIdx + 1 < playQueue.length) {
       playFanfare();
@@ -193,8 +207,8 @@ export default function App() {
     start: (
       <section className="card start-card">
         <Head mode="idle" />
-        <h1>{start.title}</h1>
-        <p className="note">เลือกห้องที่อยากเล่นได้เลย!</p>
+        <h1>{t.brand}</h1>
+        <p className="note">{t.pickRoom}</p>
 
         <div className="room-grid">
           <motion.button
@@ -206,10 +220,10 @@ export default function App() {
           >
             <div className="room-card-head">
               <UsersIcon />
-              <span className="room-pill hot">แนะนำ!</span>
+              <span className="room-pill hot">{t.friendsHot}</span>
             </div>
-            <h2>จอยกับเพื่อน</h2>
-            <p>สลับคำถามทุกคน + สกอร์บอร์ด</p>
+            <h2>{t.friendsTitle}</h2>
+            <p>{t.friendsDesc}</p>
           </motion.button>
 
           <motion.button
@@ -221,15 +235,15 @@ export default function App() {
           >
             <div className="room-card-head">
               <UserIcon />
-              <span className="room-pill">20 ข้อ</span>
+              <span className="room-pill">{config.questions.length} {t.countUnit}</span>
             </div>
-            <h2>เล่นคนเดียว</h2>
-            <p>จับเวลาข้อละ 1 นาที + สแกนสมอง</p>
+            <h2>{t.soloTitle}</h2>
+            <p>{t.soloDesc}</p>
           </motion.button>
         </div>
 
-        <div className="meta-chips" aria-label="รายละเอียดแบบทดสอบ">
-          {start.chips.map((chip) => (
+        <div className="meta-chips">
+          {t.chips.map((chip) => (
             <span key={chip} className="chip">{chip}</span>
           ))}
         </div>
@@ -245,28 +259,31 @@ export default function App() {
           setRoom(r);
           setStage("friends_result");
         }}
+        t={t}
       />
     ),
     friends_play: (
       <Questions
         key={`${room?.code}-${currentPlayer?.id}-${turnIdx}`}
         customQuestions={turnQuestions}
-        playerName={currentPlayer?.name || "ผู้เล่น"}
+        playerName={currentPlayer?.name || "Player"}
         roomCode={room?.code || ""}
         leaderboard={room?.players || []}
         highlightId={currentPlayer?.id || ""}
         onProgress={handleFriendsProgress}
         onDone={handleFriendsTurnDone}
+        lang={lang}
+        t={t}
       />
     ),
     friends_handoff: (
       <section className="card lb-card">
-        <span className="step-pill">จบตาของ {lastPlayer?.name}</span>
-        <h1 className="handoff-score">ได้ {lastPlayer?.score}/{lastPlayer?.total} ข้อ!</h1>
-        <p className="note">สกอร์บอร์ดล่าสุด</p>
-        <ScoreboardTable players={room?.players || []} highlightId={lastPlayer?.id} />
+        <span className="step-pill">{t.handoffDone(lastPlayer?.name || "")}</span>
+        <h1 className="handoff-score">{t.handoffScore(lastPlayer?.score || 0, lastPlayer?.total || 0)}</h1>
+        <p className="note">{t.latestBoard}</p>
+        <ScoreboardTable players={room?.players || []} highlightId={lastPlayer?.id} t={t} />
         <button type="button" className="btn btn-yes solo full-btn" onClick={startNextTurn}>
-          ส่งเครื่องให้ {nextPlayer?.name} — เริ่มตาต่อไป!
+          {t.passDevice(nextPlayer?.name || "")}
         </button>
       </section>
     ),
@@ -276,6 +293,7 @@ export default function App() {
         lastPlayer={lastPlayer}
         onRematch={handleRematch}
         onHome={goHome}
+        t={t}
       />
     ),
     questions: (
@@ -284,10 +302,13 @@ export default function App() {
           setScore(points);
           setStage("scan");
         }}
+        lang={lang}
+        t={t}
       />
     ),
     scan: (
       <Scan
+        scanSteps={t.scanSteps}
         onDone={() => {
           playFanfare();
           setStage("result");
@@ -303,24 +324,24 @@ export default function App() {
           animate={{ scale: 1, opacity: 1, rotate: -4 }}
           transition={{ delay: 0.45, type: "spring", stiffness: 260, damping: 16 }}
         >
-          {result.title}
+          {t.result.title}
         </motion.h1>
         <div className="result-stats">
-          <p className="score">{result.score} {score}/{config.questions.length}</p>
+          <p className="score">{t.result.score} {score}/{config.questions.length}</p>
           <span className="rank-badge">{rank.label}</span>
         </div>
-        <p className="note">{result.note}</p>
-        <button className="btn btn-yes solo" onClick={() => { playClick(); setStage("bill"); }}>{result.button}</button>
+        <p className="note">{t.result.note}</p>
+        <button className="btn btn-yes solo" onClick={() => { playClick(); setStage("bill"); }}>{t.result.button}</button>
       </section>
     ),
-    bill: <RunawayQuestion {...bill} onYes={accept} />,
+    bill: <RunawayQuestion {...t.bill} teases={t.noTeases} onYes={accept} />,
     done: (
       <section className="card">
         <Head mode="happy" />
-        <h1>{done.title}</h1>
-        <p className="note">{done.note}</p>
-        <a className="btn btn-yes solo" href={link} target="_blank" rel="noreferrer">{done.button}</a>
-        <button className="again" onClick={goHome}>{done.again}</button>
+        <h1>{t.done.title}</h1>
+        <p className="note">{t.done.note}</p>
+        <a className="btn btn-yes solo" href={link} target="_blank" rel="noreferrer">{t.done.button}</a>
+        <button className="again" onClick={goHome}>{t.done.again}</button>
       </section>
     ),
   };
@@ -329,19 +350,30 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <Backdrop />
       <header className="topbar">
-        <button type="button" className="brand brand-btn" onClick={goHome} title="กลับหน้าเลือกห้อง">
+        <button type="button" className="brand brand-btn" onClick={goHome} title={t.home}>
           <BrandMark />
-          <span>{start.title}</span>
+          <span>{t.brand}</span>
         </button>
-        <button
-          className="icon-btn"
-          onClick={toggleMute}
-          aria-label={muted ? "เปิดเสียงเอฟเฟกต์" : "ปิดเสียงเอฟเฟกต์"}
-          title={muted ? "เปิดเสียง" : "ปิดเสียง"}
-        >
-          <SoundIcon muted={muted} />
-        </button>
+        <div className="topbar-actions">
+          <button
+            className="icon-btn"
+            onClick={() => { playClick(); setShowSettings(true); }}
+            aria-label={t.settingsTitle}
+            title={t.settingsTitle}
+          >
+            <SettingsIcon />
+          </button>
+          <button
+            className="icon-btn"
+            onClick={toggleMute}
+            aria-label={muted ? t.soundOff : t.soundOn}
+            title={muted ? t.soundOff : t.soundOn}
+          >
+            <SoundIcon muted={muted} />
+          </button>
+        </div>
       </header>
+
       <AnimatePresence mode="wait">
         <motion.main
           key={`${stage}-${turnIdx}`}
@@ -353,6 +385,21 @@ export default function App() {
         >
           {screens[stage]}
         </motion.main>
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showSettings && (
+          <SettingsModal
+            lang={lang}
+            t={t}
+            muted={muted}
+            voiceRate={voiceRate}
+            onChangeLang={changeLang}
+            onToggleMute={toggleMute}
+            onChangeVoiceRate={changeVoiceRate}
+            onClose={() => setShowSettings(false)}
+          />
+        )}
       </AnimatePresence>
     </MotionConfig>
   );

@@ -116,3 +116,15 @@ export function CopyIcon() {
     </svg>
   );
 }
+
+export function SettingsIcon() {
+  return (
+    <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M12 2.8l1.6 2.1 2.6-.3.8 2.5 2.4 1-.6 2.6 1.5 2.1-1.5 2.1.6 2.6-2.4 1-.8 2.5-2.6-.3L12 21.2l-1.6-2.1-2.6.3-.8-2.5-2.4-1 .6-2.6L3.7 12l1.5-2.1-.6-2.6 2.4-1 .8-2.5 2.6.3z"
+        fill="#fff"
+      />
+      <circle cx="12" cy="12" r="3.2" fill="#ffcf33" />
+    </svg>
+  );
+}

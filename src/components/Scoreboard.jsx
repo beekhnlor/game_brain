@@ -2,12 +2,13 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import { playClick } from "../sound.js";
 import { buildScoreShareUrl, rankPlayers } from "../utils/roomSync.js";
+import { getText } from "../i18n.js";
 import { CopyIcon, TrophyIcon } from "./Icons.jsx";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 
-// ตารางคะแนนแบบนำกลับมาใช้ได้ทั้งตอนเล่นสดและหน้าสรุปผล
-export function ScoreboardTable({ players = [], highlightId }) {
+export function ScoreboardTable({ players = [], highlightId, t: tProp }) {
+  const t = tProp || getText("th");
   const ranked = rankPlayers(players);
   if (!ranked.length) return null;
 
@@ -25,7 +26,9 @@ export function ScoreboardTable({ players = [], highlightId }) {
             <div className="lb-info">
               <b>{p.name}</b>
               <span className="lb-sub">
-                {p.finished ? `จบแล้ว • ${Math.round(p.totalTime || 0)} วิ` : `ตอบไปแล้ว ${p.answered}/${p.total}`}
+                {p.finished
+                  ? t.finishedLabel(Math.round(p.totalTime || 0))
+                  : t.answeredLabel(p.answered, p.total)}
               </span>
             </div>
             <span className="lb-score">
@@ -39,7 +42,8 @@ export function ScoreboardTable({ players = [], highlightId }) {
   );
 }
 
-export default function Scoreboard({ room, lastPlayer, onRematch, onHome }) {
+export default function Scoreboard({ room, lastPlayer, onRematch, onHome, t: tProp }) {
+  const t = tProp || getText("th");
   const [copied, setCopied] = useState(false);
   const ranked = rankPlayers(room?.players || []);
   const winner = ranked[0];
@@ -49,7 +53,7 @@ export default function Scoreboard({ room, lastPlayer, onRematch, onHome }) {
   const shareUrl = room?.code && sharePlayer ? buildScoreShareUrl(room.code, sharePlayer) : "";
 
   const waText = sharePlayer
-    ? `แข่งเครื่องสแกนความฉลาด ห้อง ${room.code}\n${sharePlayer.name} ตอบถูก ${sharePlayer.score}/${sharePlayer.total} ข้อ!\nกดลิงก์นี้เพื่อเพิ่มคะแนนเข้าสกอร์บอร์ด:\n${shareUrl}`
+    ? `${t.brand} (${t.roomPrefix} ${room.code})\n${sharePlayer.name}: ${sharePlayer.score}/${sharePlayer.total}\n${shareUrl}`
     : "";
   const waLink = `https://wa.me/?text=${encodeURIComponent(waText)}`;
 
@@ -76,40 +80,38 @@ export default function Scoreboard({ room, lastPlayer, onRematch, onHome }) {
         <div className="trophy-circle">
           <TrophyIcon />
         </div>
-        <span className="step-pill">สกอร์บอร์ด • ห้อง {room?.code}</span>
+        <span className="step-pill">{t.boardTitle} • {t.roomPrefix} {room?.code}</span>
         <h1>
           {winner
             ? isTie
-              ? "คะแนนสูสีเสมอกัน!"
-              : `แชมป์: ${winner.name}!`
-            : "สรุปผลคะแนน"}
+              ? t.tieTitle
+              : `${t.winnerPrefix} ${winner.name}!`
+            : t.boardTitle}
         </h1>
         {loser && loser.score < winner.score && (
-          <p className="note">
-            คนบ๊วย <b>{loser.name}</b> เลี้ยงชานม 1 แก้วนะ 🧋
-          </p>
+          <p className="note">{t.loserNote(loser.name)}</p>
         )}
       </div>
 
-      <ScoreboardTable players={ranked} highlightId={lastPlayer?.id} />
+      <ScoreboardTable players={ranked} highlightId={lastPlayer?.id} t={t} />
 
       <div className="lb-actions">
         {shareUrl && (
           <div className="share-row">
             <a className="btn btn-yes wa-btn" href={waLink} target="_blank" rel="noreferrer">
-              ส่งคะแนนทาง WhatsApp
+              {t.shareWa}
             </a>
             <button type="button" className="mini-btn alt copy-share" onClick={copyShare}>
               <CopyIcon />
-              {copied ? "คัดลอกแล้ว!" : "คัดลอกลิงก์คะแนน"}
+              {copied ? t.copied : t.copyScoreLink}
             </button>
           </div>
         )}
         <button type="button" className="btn btn-rematch" onClick={() => { playClick(); onRematch(); }}>
-          แข่งรอบใหม่ (สลับข้อใหม่)
+          {t.rematch}
         </button>
         <button type="button" className="again" onClick={() => { playClick(); onHome(); }}>
-          กลับหน้าเลือกห้อง
+          {t.backRooms}
         </button>
       </div>
     </section>

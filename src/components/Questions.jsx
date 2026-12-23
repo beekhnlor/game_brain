@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useAnimate } from "motion/react";
 import confetti from "canvas-confetti";
 import { config } from "../config.js";
-import { playClick, playCorrect, playTick, playWrong, speakRoast, stopSpeech } from "../sound.js";
+import { getLocalizedQuestion, getText } from "../i18n.js";
+import { getVoiceRate, playClick, playCorrect, playTick, playWrong, speakRoast, stopSpeech } from "../sound.js";
 import HintArt from "./HintArt.jsx";
 import GiveUpModal from "./GiveUpModal.jsx";
 import { ScoreboardTable } from "./Scoreboard.jsx";
@@ -18,8 +19,12 @@ export default function Questions({
   leaderboard = null,
   highlightId = "",
   onProgress = null,
+  lang = "th",
+  t: tProp = null,
 }) {
-  const { questions: defaultQuestions, praises, quiz, timeLimit, wrongStreakLimit } = config;
+  const { questions: defaultQuestions, timeLimit, wrongStreakLimit } = config;
+  const t = tProp || getText(lang);
+  const { praises, quiz } = t;
   const questions = customQuestions || defaultQuestions;
   const isFriends = Boolean(roomCode);
 
@@ -36,7 +41,15 @@ export default function Questions({
   const totalTimeRef = useRef(0);
   const questionStartRef = useRef(Date.now());
 
-  const q = questions[index];
+  const rawQ = questions[index];
+  const locQ = getLocalizedQuestion(rawQ, lang);
+  const q = rawQ.choiceOrder
+    ? {
+        ...locQ,
+        choices: rawQ.choiceOrder.map((origIdx) => locQ.choices[origIdx]),
+        answer: rawQ.answer,
+      }
+    : locQ;
   const answered = picked !== null;
   const timedOut = picked === -1;
   const correct = picked === q.answer;
@@ -85,10 +98,10 @@ export default function Questions({
         clearTimeout(popupTimer.current);
         popupTimer.current = setTimeout(() => setShowGiveUp(true), 250);
       };
-      popupTimer.current = setTimeout(openPopup, 6500);
-      speakRoast(roastText, { delay: 520, rate: 0.96, pitch: 1.0, onEnd: openPopup });
+      popupTimer.current = setTimeout(openPopup, 5500);
+      speakRoast(roastText, { delay: 380, rate: getVoiceRate(), pitch: 1.0, lang, onEnd: openPopup });
     } else {
-      speakRoast(roastText, { delay: 520, rate: 0.96, pitch: 1.0 });
+      speakRoast(roastText, { delay: 380, rate: getVoiceRate(), pitch: 1.0, lang });
     }
   };
 
@@ -180,7 +193,7 @@ export default function Questions({
 
   useEffect(() => {
     if (!showGiveUp) return;
-    speakRoast(`${config.giveUp.title} ${config.giveUp.note}`, { delay: 320, rate: 0.96, pitch: 1.0 });
+    speakRoast(`${t.giveUp.title} ${t.giveUp.note}`, { delay: 260, rate: getVoiceRate(), pitch: 1.0, lang });
   }, [showGiveUp]);
 
   useEffect(() => () => {
@@ -216,7 +229,7 @@ export default function Questions({
           <div className="player-banner">
             <span className="player-chip">
               <UserIcon />
-              ตาของ: <b>{playerName}</b>
+              {t.turnOf} <b>{playerName}</b>
             </span>
             <button
               type="button"
@@ -224,7 +237,7 @@ export default function Questions({
               onClick={() => { playClick(); setShowBoard((b) => !b); }}
             >
               <TrophyIcon />
-              {showBoard ? "ซ่อนคะแนน" : `ห้อง ${roomCode}`}
+              {showBoard ? t.hideBoard : `${t.roomPrefix} ${roomCode}`}
             </button>
           </div>
         )}
@@ -237,7 +250,7 @@ export default function Questions({
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
             >
-              <ScoreboardTable players={leaderboard} highlightId={highlightId} />
+              <ScoreboardTable players={leaderboard} highlightId={highlightId} t={t} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -248,7 +261,7 @@ export default function Questions({
 
         <div className="quiz-meta">
           <div className="meta-left">
-            <span className="step-pill">ข้อ {index + 1} / {questions.length}</span>
+            <span className="step-pill">{t.stepPrefix} {index + 1} / {questions.length}</span>
             <span className="score-pill">{quiz.scoreLabel} {score}</span>
           </div>
 
@@ -336,10 +349,10 @@ export default function Questions({
                       <button
                         type="button"
                         className="replay-roast"
-                        onClick={() => speakRoast(timedOut ? quiz.timeoutRoast : q.roast, { delay: 80 })}
+                        onClick={() => speakRoast(timedOut ? quiz.timeoutRoast : q.roast, { delay: 80, rate: getVoiceRate(), lang })}
                       >
                         <SoundIcon muted={false} />
-                        ฟังคำด่าอีกรอบ
+                        {t.replayRoast}
                       </button>
                     </>
                   )}
@@ -349,7 +362,7 @@ export default function Questions({
 
             {answered && (
               <button ref={nextBtn} className="btn btn-yes solo" onClick={next}>
-                {isLast ? (isFriends ? "ดูคะแนนรอบนี้" : quiz.last) : quiz.next}
+                {isLast ? (isFriends ? t.seeRoundScore : quiz.last) : quiz.next}
               </button>
             )}
           </motion.div>
@@ -359,7 +372,7 @@ export default function Questions({
       </section>
 
       <AnimatePresence>
-        {showGiveUp && <GiveUpModal onContinue={handleContinue} />}
+        {showGiveUp && <GiveUpModal onContinue={handleContinue} t={t} />}
       </AnimatePresence>
     </>
   );
