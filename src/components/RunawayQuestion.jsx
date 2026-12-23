@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { config } from "../config.js";
+import { playDodge } from "../sound.js";
 
 const DANGER = 110; // เมาส์เข้าใกล้ขอบปุ่มกี่ px ถึงจะเริ่มหนี
 const MARGIN = 16; // ระยะห่างจากขอบจอ
@@ -55,6 +56,7 @@ export default function RunawayQuestion({ title, note, yes, no, onYes }) {
     setOffset(offsetRef.current);
     setDodges((n) => n + 1);
     lastDodge.current = Date.now();
+    playDodge();
   }, []);
 
   // คอมพิวเตอร์: หนีตั้งแต่เมาส์เข้าใกล้ ยังไม่ทันแตะปุ่ม
