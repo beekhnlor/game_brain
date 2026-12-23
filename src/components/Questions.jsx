@@ -85,10 +85,10 @@ export default function Questions({
         clearTimeout(popupTimer.current);
         popupTimer.current = setTimeout(() => setShowGiveUp(true), 250);
       };
-      popupTimer.current = setTimeout(openPopup, 5500);
-      speakRoast(roastText, { delay: 420, rate: 1.0, pitch: 1.0, onEnd: openPopup });
+      popupTimer.current = setTimeout(openPopup, 6500);
+      speakRoast(roastText, { delay: 520, rate: 0.96, pitch: 1.0, onEnd: openPopup });
     } else {
-      speakRoast(roastText, { delay: 420, rate: 1.0, pitch: 1.0 });
+      speakRoast(roastText, { delay: 520, rate: 0.96, pitch: 1.0 });
     }
   };
 
@@ -180,7 +180,7 @@ export default function Questions({
 
   useEffect(() => {
     if (!showGiveUp) return;
-    speakRoast(`${config.giveUp.title} ${config.giveUp.note}`, { delay: 280, rate: 1.0, pitch: 1.0 });
+    speakRoast(`${config.giveUp.title} ${config.giveUp.note}`, { delay: 320, rate: 0.96, pitch: 1.0 });
   }, [showGiveUp]);
 
   useEffect(() => () => {

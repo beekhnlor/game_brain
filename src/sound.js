@@ -3,8 +3,7 @@ const KEY = "brain-scan-muted";
 let ctx = null;
 let master = null;
 let speechTimer = null;
-let activeUtterance = null; // กัน Garbage Collector ตัดเสียงพูดกลางประโยค!
-let keepAlive = null;
+let activeUtterance = null; // เก็บ reference กัน Garbage Collector ตัดเสียงกลางประโยค
 let muted = (() => {
   try {
     return localStorage.getItem(KEY) === "1";
@@ -69,7 +68,7 @@ const pickThaiVoice = () => {
   if (!voices.length) return null;
   const thai = voices.filter((v) => v.lang?.toLowerCase().startsWith("th"));
   if (!thai.length) return null;
-  // บน Windows / Edge เสียง Local Thai หรือ Natural Thai ตัวที่รองรับ pitch/rate=1 จะนิ่งสุด
+  // เลือกเสียงไทยที่คมชัดและนิ่งที่สุด (บน Edge จะได้ Niwat/Premwadee Online Natural)
   cachedVoice =
     thai.find((v) => /natural|neural|online/i.test(v.name) && /niwat/i.test(v.name)) ||
     thai.find((v) => /natural|neural|online/i.test(v.name)) ||
@@ -86,22 +85,17 @@ if (hasSpeech()) {
   });
 }
 
-// ทำความสะอาดข้อความก่อนส่งให้ TTS ป้องกันเสียงสะดุดหรือข้ามคำ
+// ล้างอักขระพิเศษที่ชอบทำให้เสียงไทยสะดุด แต่คงจังหวะวรรคตามธรรมชาติ
 const cleanForSpeech = (text) =>
   String(text)
+    .replace(/[()[\]"]/g, " ")
     .replace(/[!?.…]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 
-const clearKeepAlive = () => {
-  clearInterval(keepAlive);
-  keepAlive = null;
-};
-
 export const stopSpeech = () => {
   clearTimeout(speechTimer);
   speechTimer = null;
-  clearKeepAlive();
   if (activeUtterance) {
     activeUtterance.onend = null;
     activeUtterance.onerror = null;
@@ -118,7 +112,7 @@ export const stopSpeech = () => {
   }
 };
 
-export const speakRoast = (text, { delay = 420, rate = 1.0, pitch = 1.0, onEnd } = {}) => {
+export const speakRoast = (text, { delay = 520, rate = 0.96, pitch = 1.0, onEnd } = {}) => {
   if (muted || !text || !hasSpeech()) {
     onEnd?.();
     return;
@@ -126,7 +120,8 @@ export const speakRoast = (text, { delay = 420, rate = 1.0, pitch = 1.0, onEnd }
 
   const wasActive = window.speechSynthesis.speaking || window.speechSynthesis.pending;
   stopSpeech();
-  const safeDelay = wasActive ? Math.max(delay, 180) : delay;
+  // เว้นจังหวะหลัง cancel() หรือหลังเสียง buzzer จบ เพื่อให้ audio buffer ของเบราว์เซอร์นิ่ง ไม่ขาดตอน
+  const safeDelay = wasActive ? Math.max(delay, 220) : delay;
   const spoken = cleanForSpeech(text);
   if (!spoken) {
     onEnd?.();
@@ -137,7 +132,6 @@ export const speakRoast = (text, { delay = 420, rate = 1.0, pitch = 1.0, onEnd }
   const finish = () => {
     if (finished) return;
     finished = true;
-    clearKeepAlive();
     activeUtterance = null;
     onEnd?.();
   };
@@ -149,7 +143,8 @@ export const speakRoast = (text, { delay = 420, rate = 1.0, pitch = 1.0, onEnd }
       const voice = cachedVoice || pickThaiVoice();
       u.lang = voice?.lang || "th-TH";
       if (voice) u.voice = voice;
-      // ใช้ rate/pitch = 1.0 สำหรับเสียง Neural เพื่อให้ Edge อ่านครบทุกพยางค์ไม่ตัดคำ
+      // rate 0.96 + pitch 1.0 ทำให้เสียงไทย Neural อ่านชัดทุกพยางค์ ไม่รีบ ไม่กลืนคำ
+      // ไม่เรียก speechSynthesis.resume() วนซ้ำ เพราะบน Edge จะทำให้เสียงกระตุก/ขาดช่วง
       u.rate = rate;
       u.pitch = pitch;
       u.volume = 1;
@@ -158,20 +153,8 @@ export const speakRoast = (text, { delay = 420, rate = 1.0, pitch = 1.0, onEnd }
         if (e?.error === "canceled" || e?.error === "interrupted") return;
         finish();
       };
-      activeUtterance = u; // เก็บ reference ไว้จนกว่าจะพูดจบ
-
+      activeUtterance = u;
       window.speechSynthesis.speak(u);
-
-      // กันบั๊กเบราว์เซอร์หยุดพูดกลางคันหลังผ่านไปหลายวินาที
-      clearKeepAlive();
-      keepAlive = setInterval(() => {
-        if (!window.speechSynthesis.speaking) return clearKeepAlive();
-        try {
-          window.speechSynthesis.resume();
-        } catch {
-          // ignore
-        }
-      }, 4000);
     } catch {
       finish();
     }
@@ -205,8 +188,8 @@ export const playCorrect = () => {
 };
 
 export const playWrong = () => {
-  tone(220, 0.16, "sawtooth", 0.22, 0, 165);
-  tone(155, 0.24, "sawtooth", 0.22, 0.11, 105);
+  tone(220, 0.15, "sawtooth", 0.2, 0, 165);
+  tone(155, 0.22, "sawtooth", 0.2, 0.1, 105);
 };
 
 export const playTick = (urgent = false) => {
