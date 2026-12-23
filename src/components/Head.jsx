@@ -137,10 +137,16 @@ export default function Head({ mode = "idle", size }) {
             <path d="M62 104h18M118 101q10-6 20 0" fill="none" stroke="#1c2456" strokeWidth="4" />
           </g>
         ) : (
-          <g fill="#1c2456" stroke="none">
+          <motion.g
+            fill="#1c2456"
+            stroke="none"
+            animate={{ scaleY: [1, 1, 0.12, 1] }}
+            transition={{ duration: 3.8, repeat: Infinity, times: [0, 0.92, 0.96, 1] }}
+            style={{ transformOrigin: "100px 116px" }}
+          >
             <circle cx="72" cy="116" r="6" />
             <circle cx="128" cy="116" r="6" />
-          </g>
+          </motion.g>
         )}
 
         {/* ปาก */}
@@ -158,19 +164,19 @@ export default function Head({ mode = "idle", size }) {
           <path d="M84 150h32" fill="none" />
         )}
 
-        {/* ดาววิ้งรอบหัวตอนดีใจ */}
-        {happy && (
-          <g fill="#ffcf33" stroke="#1c2456" strokeWidth="2.5">
+        {/* ดาววิ้งรอบหัวตอนดีใจหรือหน้าแรก */}
+        {(happy || mode === "idle") && (
+          <g fill={happy ? "#ffcf33" : "#7de3dc"} stroke="#1c2456" strokeWidth="2.5">
             <motion.path
               d="M28 54l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"
-              animate={{ scale: [0.8, 1.25, 0.8], rotate: [0, 20, 0] }}
-              transition={{ duration: 1.1, repeat: Infinity }}
+              animate={{ scale: [0.75, 1.22, 0.75], rotate: [0, 22, 0] }}
+              transition={{ duration: 1.4, repeat: Infinity }}
               style={{ transformOrigin: "28px 68px" }}
             />
             <motion.path
               d="M172 44l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"
-              animate={{ scale: [1.1, 0.75, 1.1], rotate: [0, -18, 0] }}
-              transition={{ duration: 1.2, repeat: Infinity }}
+              animate={{ scale: [1.1, 0.7, 1.1], rotate: [0, -18, 0] }}
+              transition={{ duration: 1.5, repeat: Infinity }}
               style={{ transformOrigin: "172px 55px" }}
             />
           </g>
