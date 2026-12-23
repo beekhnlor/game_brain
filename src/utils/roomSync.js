@@ -57,6 +57,23 @@ const saveLocalRoom = (room) => {
   return normalized;
 };
 
+// ===== Helper retry สำหรับกันเน็ตมือถือ/Wi-Fi สะดุด (Failed to fetch) =====
+const withRetry = async (fn, retries = 2) => {
+  let lastErr = null;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err?.message || "");
+      const transient = /failed to fetch|network|timeout/i.test(msg);
+      if (!transient || i === retries) throw err;
+      await new Promise((r) => setTimeout(r, 450 * (i + 1)));
+    }
+  }
+  throw lastErr;
+};
+
 // ===== Public Async API =====
 export const fetchRoom = async (code) => {
   const cleanCode = String(code || "").trim().toUpperCase();
@@ -64,23 +81,72 @@ export const fetchRoom = async (code) => {
 
   if (!isCloudEnabled) return loadLocalRoom(cleanCode);
 
-  const { data: roomRow, error: roomErr } = await supabase
-    .from("rooms")
-    .select("*")
-    .eq("code", cleanCode)
-    .maybeSingle();
+  return withRetry(async () => {
+    const { data: roomRow, error: roomErr } = await supabase
+      .from("rooms")
+      .select("*")
+      .eq("code", cleanCode)
+      .maybeSingle();
 
-  if (roomErr) throw roomErr;
-  if (!roomRow) return null;
+    if (roomErr) throw roomErr;
+    if (!roomRow) return null;
 
-  const { data: playerRows, error: playerErr } = await supabase
-    .from("room_players")
-    .select("*")
-    .eq("room_code", cleanCode)
-    .order("updated_at", { ascending: true });
+    const { data: playerRows, error: playerErr } = await supabase
+      .from("room_players")
+      .select("*")
+      .eq("room_code", cleanCode)
+      .order("updated_at", { ascending: true });
 
-  if (playerErr) throw playerErr;
-  return mapRoom(roomRow, playerRows || []);
+    if (playerErr) throw playerErr;
+    return mapRoom(roomRow, playerRows || []);
+  });
+};
+
+// ===== Global Top 10 Leaderboard (ใช้ตาราง room_players ที่มีอยู่แล้ว ไม่ต้องรัน SQL เพิ่ม!) =====
+export const fetchGlobalLeaderboard = async (limit = 10) => {
+  if (!isCloudEnabled) return [];
+  return withRetry(async () => {
+    const { data, error } = await supabase
+      .from("room_players")
+      .select("id, room_code, name, score, total, total_time, finished, updated_at")
+      .eq("finished", true)
+      .gt("score", 0)
+      .order("score", { ascending: false })
+      .order("total_time", { ascending: true })
+      .limit(limit);
+
+    if (error) throw error;
+    return (data || []).map((r) => ({
+      ...mapPlayer(r),
+      roomCode: r.room_code,
+    }));
+  });
+};
+
+export const submitSoloGlobalScore = async ({ name, score, total, totalTime }) => {
+  if (!isCloudEnabled || !score || score <= 0) return null;
+  const cleanName = String(name || "").trim().slice(0, 18);
+  if (!cleanName) return null;
+  try {
+    // ตรวจสอบ/สร้างห้อง GLOBAL อัตโนมัติสำหรับเก็บสถิติโหมดเล่นคนเดียว
+    await supabase
+      .from("rooms")
+      .upsert({ code: "SOLO", count: total, status: "global", updated_at: new Date().toISOString() }, { onConflict: "code" });
+    await supabase.from("room_players").insert({
+      id: makeId(),
+      room_code: "SOLO",
+      name: cleanName,
+      score,
+      answered: total,
+      total,
+      total_time: Math.round(totalTime || 0),
+      finished: true,
+      updated_at: new Date().toISOString(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 export const createRoom = async ({ hostName, count = 10 }) => {

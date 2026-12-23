@@ -3,17 +3,38 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import confetti from "canvas-confetti";
 import { config } from "./config.js";
 import { getSavedLang, getText, saveLang } from "./i18n.js";
-import { getVoiceRate, isMuted, playClick, playFanfare, playTestChime, setMuted, setVoiceRate, stopSpeech } from "./sound.js";
+import {
+  applyTheme,
+  BADGE_DEFS,
+  levelInfo,
+  loadProfile,
+  recordGameResult,
+  saveProfile,
+} from "./utils/profile.js";
+import { downloadScoreCard } from "./utils/shareCard.js";
+import {
+  getVoiceRate,
+  isMuted,
+  playClick,
+  playFanfare,
+  playTestChime,
+  setMuted,
+  setVoiceRate,
+  stopSpeech,
+} from "./sound.js";
 import { buildShuffledQuiz } from "./utils/shuffle.js";
 import {
   fetchRoom,
   mergeExternalScore,
+  rankPlayers,
   resetRoomScores,
+  submitSoloGlobalScore,
   subscribeRoom,
   updatePlayerProgress,
 } from "./utils/roomSync.js";
 import Backdrop from "./components/Backdrop.jsx";
-import { BrandMark, SettingsIcon, SoundIcon, UserIcon, UsersIcon } from "./components/Icons.jsx";
+import Avatar from "./components/Avatars.jsx";
+import { BrandMark, SettingsIcon, SoundIcon, TrophyIcon, UserIcon, UsersIcon } from "./components/Icons.jsx";
 import Head from "./components/Head.jsx";
 import Questions from "./components/Questions.jsx";
 import Scan from "./components/Scan.jsx";
@@ -21,20 +42,31 @@ import RunawayQuestion from "./components/RunawayQuestion.jsx";
 import FriendsLobby from "./components/FriendsLobby.jsx";
 import Scoreboard, { ScoreboardTable } from "./components/Scoreboard.jsx";
 import SettingsModal from "./components/SettingsModal.jsx";
+import ProfileModal from "./components/ProfileModal.jsx";
+import GlobalBoardModal from "./components/GlobalBoardModal.jsx";
 
 const page = {
-  initial: { opacity: 0, y: 40, rotate: -1.5 },
-  animate: { opacity: 1, y: 0, rotate: 0, transition: { type: "spring", stiffness: 170, damping: 18 } },
-  exit: { opacity: 0, y: -32, rotate: 1.5, transition: { duration: 0.22 } },
+  initial: { opacity: 0, y: 36, rotate: -1.2 },
+  animate: { opacity: 1, y: 0, rotate: 0, transition: { type: "spring", stiffness: 175, damping: 18 } },
+  exit: { opacity: 0, y: -28, rotate: 1.2, transition: { duration: 0.2 } },
 };
 
 export default function App() {
   const [stage, setStage] = useState("start");
   const [score, setScore] = useState(0);
+  const [soloTime, setSoloTime] = useState(0);
+  const [lastReward, setLastReward] = useState(null); // { xpEarned, coinsEarned, leveledUp, newLevel, isNewBest, newlyUnlocked }
   const [muted, setMutedState] = useState(() => isMuted());
   const [lang, setLangState] = useState(() => getSavedLang());
   const [voiceRate, setVoiceRateState] = useState(() => getVoiceRate());
+  const [profile, setProfile] = useState(() => loadProfile());
   const [showSettings, setShowSettings] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [showGlobal, setShowGlobal] = useState(false);
+  const [savingCard, setSavingCard] = useState(false);
+  const [globalName, setGlobalName] = useState(() => loadProfile().name || "");
+  const [globalPosted, setGlobalPosted] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
 
   // state สำหรับห้องจอยกับเพื่อน
   const [inviteCode, setInviteCode] = useState("");
@@ -46,11 +78,26 @@ export default function App() {
   const [lastPlayer, setLastPlayer] = useState(null);
 
   const t = getText(lang);
+  const lv = levelInfo(profile.xp || 0);
 
   useEffect(() => {
     saveLang(lang);
     document.title = t.brand;
   }, [lang, t.brand]);
+
+  useEffect(() => {
+    applyTheme(profile.theme);
+  }, [profile.theme]);
+
+  // จับ event สำหรับปุ่มติดตั้งแอป PWA บนมือถือ/Chrome
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+  }, []);
 
   // อ่านพารามิเตอร์ลิงก์เชิญหรือแชร์คะแนนตอนเปิดเว็บ
   useEffect(() => {
@@ -104,6 +151,19 @@ export default function App() {
     setLangState(code);
   };
 
+  const changeTheme = (themeId) => {
+    applyTheme(themeId);
+    setProfile((prev) => saveProfile({ ...prev, theme: themeId }));
+  };
+
+  const changeAvatar = (avatarId) => {
+    setProfile((prev) => saveProfile({ ...prev, avatar: avatarId }));
+  };
+
+  const spendCoins = (amount) => {
+    setProfile((prev) => saveProfile({ ...prev, coins: Math.max(0, (prev.coins || 0) - amount) }));
+  };
+
   const changeVoiceRate = (val) => {
     setVoiceRateState(setVoiceRate(val));
   };
@@ -117,7 +177,18 @@ export default function App() {
   const startSolo = () => {
     playClick();
     setScore(0);
+    setSoloTime(0);
+    setGlobalPosted(false);
+    setLastReward(null);
     setStage("questions");
+  };
+
+  const handleInstall = async () => {
+    if (!installPrompt) return;
+    playClick();
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => {});
+    setInstallPrompt(null);
   };
 
   const startFriendsGame = async ({ room: activeRoom, queue, asGuest = false }) => {
@@ -145,7 +216,7 @@ export default function App() {
     if (updated) setRoom(updated);
   };
 
-  const handleFriendsTurnDone = async (points, totalTime) => {
+  const handleFriendsTurnDone = async (points, totalTime, meta = {}) => {
     if (!currentPlayer || !room?.code) return;
     const updated = await updatePlayerProgress({
       code: room.code,
@@ -157,6 +228,19 @@ export default function App() {
       finished: true,
     });
     if (updated) setRoom(updated);
+    const rankedAfter = rankPlayers(updated?.players || room.players || []);
+    const wonFriends = rankedAfter.length > 1 && rankedAfter[0]?.id === currentPlayer.id && rankedAfter[0]?.score > rankedAfter[1]?.score;
+    const reward = recordGameResult(profile, {
+      score: points,
+      total: turnQuestions.length,
+      maxCombo: meta.maxCombo || 0,
+      coinsEarned: meta.coinsEarned || 0,
+      wonFriends,
+      playerName: currentPlayer.name,
+    });
+    setProfile(reward.profile);
+    setLastReward(reward);
+
     setLastPlayer({
       ...currentPlayer,
       score: points,
@@ -194,6 +278,39 @@ export default function App() {
     await startFriendsGame({ room: latest, queue: queue.length ? queue : latest.players.slice(0, 1) });
   };
 
+  const handlePostGlobal = async (e) => {
+    e.preventDefault();
+    const clean = globalName.trim();
+    if (!clean || globalPosted) return;
+    playClick();
+    setProfile((prev) => saveProfile({ ...prev, name: clean }));
+    await submitSoloGlobalScore({
+      name: clean,
+      score,
+      total: config.questions.length,
+      totalTime: soloTime,
+    });
+    setGlobalPosted(true);
+  };
+
+  const handleSaveSoloCard = async () => {
+    if (savingCard) return;
+    playClick();
+    setSavingCard(true);
+    await downloadScoreCard({
+      brand: t.brand,
+      playerName: profile.name || globalName || "Player",
+      score,
+      total: config.questions.length,
+      rankLabel: rank.label,
+      bestCombo: profile.bestCombo,
+      level: lv.level,
+      theme: profile.theme,
+      subtitle: `${t.result.score} ${score}/${config.questions.length}`,
+    });
+    setSavingCard(false);
+  };
+
   const accept = () => {
     playFanfare();
     confetti({
@@ -203,9 +320,50 @@ export default function App() {
     setStage("done");
   };
 
+  const badgeLabel = (id) => {
+    const def = BADGE_DEFS.find((b) => b.id === id);
+    if (!def) return id;
+    return `${def.icon} ${lang === "lo" ? def.lo : lang === "en" ? def.en : def.th}`;
+  };
+
   const screens = {
     start: (
       <section className="card start-card">
+        {/* แถบโปรไฟล์และสถิติสไตล์แอป Play Store */}
+        <div className="home-hud">
+          <button
+            type="button"
+            className="profile-pill"
+            onClick={() => { playClick(); setShowProfile(true); }}
+          >
+            <Avatar id={profile.avatar} size={32} />
+            <div className="profile-pill-meta">
+              <span className="lv-mini">LV.{lv.level}</span>
+              <div className="xp-mini-bar"><div style={{ width: `${lv.pct}%` }} /></div>
+            </div>
+          </button>
+
+          <div className="hud-right">
+            <button
+              type="button"
+              className="coin-pill"
+              onClick={() => { playClick(); setShowProfile(true); }}
+              title={t.coinsLabel}
+            >
+              🪙 {profile.coins}
+            </button>
+            <button
+              type="button"
+              className="rank-icon-btn"
+              onClick={() => { playClick(); setShowGlobal(true); }}
+              aria-label={t.globalBoardTitle}
+              title={t.globalBoardTitle}
+            >
+              <TrophyIcon />
+            </button>
+          </div>
+        </div>
+
         <Head mode="idle" />
         <h1>{t.brand}</h1>
         <p className="note">{t.pickRoom}</p>
@@ -214,8 +372,8 @@ export default function App() {
           <motion.button
             type="button"
             className="room-card friends"
-            whileHover={{ y: -3 }}
-            whileTap={{ y: 2 }}
+            whileHover={{ y: -4, scale: 1.01 }}
+            whileTap={{ y: 2, scale: 0.99 }}
             onClick={() => { playClick(); setStage("friends_lobby"); }}
           >
             <div className="room-card-head">
@@ -229,8 +387,8 @@ export default function App() {
           <motion.button
             type="button"
             className="room-card solo-mode"
-            whileHover={{ y: -3 }}
-            whileTap={{ y: 2 }}
+            whileHover={{ y: -4, scale: 1.01 }}
+            whileTap={{ y: 2, scale: 0.99 }}
             onClick={startSolo}
           >
             <div className="room-card-head">
@@ -247,6 +405,12 @@ export default function App() {
             <span key={chip} className="chip">{chip}</span>
           ))}
         </div>
+
+        {installPrompt && (
+          <button type="button" className="install-btn" onClick={handleInstall}>
+            📲 {t.installHint}
+          </button>
+        )}
       </section>
     ),
     friends_lobby: (
@@ -274,6 +438,8 @@ export default function App() {
         onDone={handleFriendsTurnDone}
         lang={lang}
         t={t}
+        coins={profile.coins}
+        onSpendCoins={spendCoins}
       />
     ),
     friends_handoff: (
@@ -291,6 +457,9 @@ export default function App() {
       <Scoreboard
         room={room}
         lastPlayer={lastPlayer}
+        level={lv.level}
+        bestCombo={profile.bestCombo}
+        theme={profile.theme}
         onRematch={handleRematch}
         onHome={goHome}
         t={t}
@@ -298,12 +467,23 @@ export default function App() {
     ),
     questions: (
       <Questions
-        onDone={(points) => {
+        onDone={(points, totalTime, meta = {}) => {
           setScore(points);
+          setSoloTime(totalTime || 0);
+          const reward = recordGameResult(profile, {
+            score: points,
+            total: config.questions.length,
+            maxCombo: meta.maxCombo || 0,
+            coinsEarned: meta.coinsEarned || 0,
+          });
+          setProfile(reward.profile);
+          setLastReward(reward);
           setStage("scan");
         }}
         lang={lang}
         t={t}
+        coins={profile.coins}
+        onSpendCoins={spendCoins}
       />
     ),
     scan: (
@@ -326,12 +506,57 @@ export default function App() {
         >
           {t.result.title}
         </motion.h1>
+
         <div className="result-stats">
           <p className="score">{t.result.score} {score}/{config.questions.length}</p>
           <span className="rank-badge">{rank.label}</span>
+
+          {lastReward && (
+            <div className="reward-chips">
+              <span className="reward-pill">+🪙{lastReward.coinsEarned}</span>
+              <span className="reward-pill xp">+{lastReward.xpEarned} XP</span>
+              {lastReward.isNewBest && <span className="reward-pill best">{t.newBestBadge}</span>}
+              {lastReward.leveledUp && <span className="reward-pill lvup">{t.levelUpBadge(lastReward.newLevel)}</span>}
+            </div>
+          )}
+
+          {lastReward?.newlyUnlocked?.length > 0 && (
+            <div className="unlocked-box">
+              <small>{t.unlockedBadge}</small>
+              <div className="unlocked-list">
+                {lastReward.newlyUnlocked.map((id) => (
+                  <span key={id} className="unlocked-pill">{badgeLabel(id)}</span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
+
         <p className="note">{t.result.note}</p>
-        <button className="btn btn-yes solo" onClick={() => { playClick(); setStage("bill"); }}>{t.result.button}</button>
+
+        {/* ส่งคะแนนขึ้นตาราง Top 10 */}
+        <form className="submit-global-row" onSubmit={handlePostGlobal}>
+          <input
+            type="text"
+            maxLength={18}
+            placeholder={t.submitNamePlaceholder}
+            value={globalName}
+            disabled={globalPosted}
+            onChange={(e) => setGlobalName(e.target.value)}
+          />
+          <button type="submit" className="mini-btn alt" disabled={globalPosted || !globalName.trim()}>
+            {globalPosted ? t.submittedGlobal : t.submitGlobalBtn}
+          </button>
+        </form>
+
+        <div className="result-btns">
+          <button type="button" className="mini-btn copy-share" onClick={handleSaveSoloCard} disabled={savingCard}>
+            📸 {savingCard ? t.savingCard : t.saveCardBtn}
+          </button>
+          <button className="btn btn-yes solo full-btn" onClick={() => { playClick(); setStage("bill"); }}>
+            {t.result.button}
+          </button>
+        </div>
       </section>
     ),
     bill: <RunawayQuestion {...t.bill} teases={t.noTeases} onYes={accept} />,
@@ -392,12 +617,30 @@ export default function App() {
           <SettingsModal
             lang={lang}
             t={t}
+            theme={profile.theme}
             muted={muted}
             voiceRate={voiceRate}
             onChangeLang={changeLang}
+            onChangeTheme={changeTheme}
             onToggleMute={toggleMute}
             onChangeVoiceRate={changeVoiceRate}
             onClose={() => setShowSettings(false)}
+          />
+        )}
+        {showProfile && (
+          <ProfileModal
+            profile={profile}
+            lang={lang}
+            t={t}
+            onSelectAvatar={changeAvatar}
+            onClose={() => setShowProfile(false)}
+          />
+        )}
+        {showGlobal && (
+          <GlobalBoardModal
+            t={t}
+            localBest={profile.bestScore}
+            onClose={() => setShowGlobal(false)}
           />
         )}
       </AnimatePresence>

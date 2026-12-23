@@ -9,26 +9,24 @@ const SPEEDS = [
   { value: 1.32, key: "speedFast" },
 ];
 
+const THEMES = [
+  { id: "sun", key: "themeSun", swatch: "linear-gradient(135deg,#ffcf33,#ff6b7a)" },
+  { id: "dark", key: "themeDark", swatch: "linear-gradient(135deg,#10142c,#7de3dc)" },
+  { id: "pastel", key: "themePastel", swatch: "linear-gradient(135deg,#ffc8dd,#bde0fe)" },
+];
+
 export default function SettingsModal({
   lang,
   t,
+  theme,
   muted,
   voiceRate,
   onChangeLang,
+  onChangeTheme,
   onToggleMute,
   onChangeVoiceRate,
   onClose,
 }) {
-  const handleLang = (code) => {
-    playClick();
-    onChangeLang(code);
-  };
-
-  const handleSpeed = (val) => {
-    playClick();
-    onChangeVoiceRate(val);
-  };
-
   const handleTest = () => {
     if (muted) onToggleMute();
     playTestChime();
@@ -69,10 +67,27 @@ export default function SettingsModal({
                 key={item.code}
                 type="button"
                 className={lang === item.code ? "lang-btn active" : "lang-btn"}
-                onClick={() => handleLang(item.code)}
+                onClick={() => { playClick(); onChangeLang(item.code); }}
               >
                 <span className="lang-code">{item.flag}</span>
                 <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="setting-group">
+          <span className="setting-label">{t.themeLabel}</span>
+          <div className="theme-grid">
+            {THEMES.map((th) => (
+              <button
+                key={th.id}
+                type="button"
+                className={theme === th.id ? "theme-btn active" : "theme-btn"}
+                onClick={() => { playClick(); onChangeTheme(th.id); }}
+              >
+                <span className="theme-swatch" style={{ background: th.swatch }} />
+                <span>{t[th.key]}</span>
               </button>
             ))}
           </div>
@@ -98,7 +113,7 @@ export default function SettingsModal({
                 key={sp.value}
                 type="button"
                 className={Math.abs(voiceRate - sp.value) < 0.05 ? "count-pill active" : "count-pill"}
-                onClick={() => handleSpeed(sp.value)}
+                onClick={() => { playClick(); onChangeVoiceRate(sp.value); }}
               >
                 {t[sp.key]}
               </button>

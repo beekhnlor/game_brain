@@ -3,7 +3,9 @@ import { AnimatePresence, motion, useAnimate } from "motion/react";
 import confetti from "canvas-confetti";
 import { config } from "../config.js";
 import { getLocalizedQuestion, getText } from "../i18n.js";
+import { POWER_UP_COSTS, vibrate } from "../utils/profile.js";
 import { getVoiceRate, playClick, playCorrect, playTick, playWrong, speakRoast, stopSpeech } from "../sound.js";
+import Head from "./Head.jsx";
 import HintArt from "./HintArt.jsx";
 import GiveUpModal from "./GiveUpModal.jsx";
 import { ScoreboardTable } from "./Scoreboard.jsx";
@@ -21,6 +23,8 @@ export default function Questions({
   onProgress = null,
   lang = "th",
   t: tProp = null,
+  coins = 0,
+  onSpendCoins = null,
 }) {
   const { questions: defaultQuestions, timeLimit, wrongStreakLimit } = config;
   const t = tProp || getText(lang);
@@ -33,6 +37,12 @@ export default function Questions({
   const [score, setScore] = useState(0);
   const [timeLeft, setTimeLeft] = useState(timeLimit);
   const [wrongStreak, setWrongStreak] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [maxCombo, setMaxCombo] = useState(0);
+  const [coinsEarned, setCoinsEarned] = useState(0);
+  const [eliminated, setEliminated] = useState([]); // index ของตัวเลือกที่ถูกตัดออก
+  const [usedPower, setUsedPower] = useState({ cut: false, time: false });
+  const [toast, setToast] = useState(null); // { id, text, kind }
   const [showGiveUp, setShowGiveUp] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
   const [card, animate] = useAnimate();
@@ -50,12 +60,23 @@ export default function Questions({
         answer: rawQ.answer,
       }
     : locQ;
+
   const answered = picked !== null;
   const timedOut = picked === -1;
   const correct = picked === q.answer;
   const isLast = index + 1 === questions.length;
   const urgent = !answered && timeLeft <= 10;
   const progressPct = ((index + (answered ? 1 : 0)) / questions.length) * 100;
+
+  const headMode = answered ? (correct ? "happy" : "shock") : urgent ? "sweat" : "think";
+
+  const flashToast = (text, kind = "gold") => {
+    const id = Date.now() + Math.random();
+    setToast({ id, text, kind });
+    setTimeout(() => {
+      setToast((cur) => (cur?.id === id ? null : cur));
+    }, 1200);
+  };
 
   useEffect(() => {
     questionStartRef.current = Date.now();
@@ -80,9 +101,11 @@ export default function Questions({
 
   const recordWrong = (choiceVal) => {
     playWrong();
+    vibrate([45, 35, 45]);
     totalTimeRef.current += spentThisQuestion();
     const roastText = choiceVal === -1 ? quiz.timeoutRoast : q.roast;
     setPicked(choiceVal);
+    setCombo(0);
     shakeCard();
     report(score, index + 1, false);
     const nextStreak = wrongStreak + 1;
@@ -90,7 +113,6 @@ export default function Questions({
 
     if (nextStreak >= wrongStreakLimit) {
       clearTimeout(popupTimer.current);
-      // รอให้เสียงด่าพูดจบครบประโยคก่อนเด้ง PopUp (มี fallback กันค้างถ้าเบราว์เซอร์ไม่รองรับเสียง)
       let opened = false;
       const openPopup = () => {
         if (opened) return;
@@ -106,17 +128,24 @@ export default function Questions({
   };
 
   const choose = (i) => {
-    if (answered || showGiveUp) return;
+    if (answered || showGiveUp || eliminated.includes(i)) return;
     if (i === q.answer) {
       stopSpeech();
       playCorrect();
+      vibrate(25);
       totalTimeRef.current += spentThisQuestion();
+      const nextCombo = combo + 1;
+      const bonus = 10 + Math.min(nextCombo - 1, 5) * 4;
+      setCombo(nextCombo);
+      setMaxCombo((m) => Math.max(m, nextCombo));
+      setCoinsEarned((c) => c + bonus);
+      flashToast(nextCombo >= 2 ? `+${bonus} 🪙  ${t.comboBadge(nextCombo)}` : `+${bonus} 🪙`, "gold");
       confetti({
-        particleCount: 38,
-        spread: 60,
-        startVelocity: 24,
-        origin: { y: 0.58 },
-        colors: ["#8fe3c0", "#19a7a0", "#ffcf33", "#ffffff"],
+        particleCount: nextCombo >= 3 ? 62 : 36,
+        spread: nextCombo >= 3 ? 78 : 58,
+        startVelocity: 26,
+        origin: { y: 0.56 },
+        colors: ["#8fe3c0", "#19a7a0", "#ffcf33", "#ff6b7a", "#ffffff"],
         disableForReducedMotion: true,
       });
       const nextScore = score + 1;
@@ -134,9 +163,11 @@ export default function Questions({
     stopSpeech();
     if (isLast) {
       report(score, questions.length, true);
-      return onDone(score, totalTimeRef.current);
+      return onDone(score, totalTimeRef.current, { maxCombo, coinsEarned });
     }
     setPicked(null);
+    setEliminated([]);
+    setUsedPower({ cut: false, time: false });
     setTimeLeft(timeLimit);
     setIndex((i) => i + 1);
   };
@@ -158,16 +189,58 @@ export default function Questions({
     advance();
   };
 
+  // ตัวช่วย Power-ups ใช้เหรียญ
+  const spend = (cost) => {
+    if (!onSpendCoins) return true;
+    if (coins < cost) {
+      playWrong();
+      flashToast(t.notEnoughCoins, "warn");
+      return false;
+    }
+    onSpendCoins(cost);
+    return true;
+  };
+
+  const useCut = () => {
+    if (answered || usedPower.cut || eliminated.length > 0) return;
+    const wrongIdx = q.choices.map((_, i) => i).filter((i) => i !== q.answer);
+    if (!wrongIdx.length) return;
+    if (!spend(POWER_UP_COSTS.cut)) return;
+    playClick();
+    const drop = wrongIdx[Math.floor(Math.random() * wrongIdx.length)];
+    setEliminated([drop]);
+    setUsedPower((u) => ({ ...u, cut: true }));
+    flashToast(`✂️ -1`, "teal");
+  };
+
+  const useTime = () => {
+    if (answered || usedPower.time) return;
+    if (!spend(POWER_UP_COSTS.time)) return;
+    playClick();
+    setTimeLeft((prev) => Math.min(timeLimit + 15, prev + 15));
+    setUsedPower((u) => ({ ...u, time: true }));
+    flashToast(`⏱ +15${quiz.timeUnit}`, "teal");
+  };
+
+  const useSkip = () => {
+    if (answered || showGiveUp) return;
+    if (!spend(POWER_UP_COSTS.skip)) return;
+    playClick();
+    totalTimeRef.current += spentThisQuestion();
+    report(score, index + 1, isLast);
+    flashToast(`⏭ ${t.powerSkip}`, "teal");
+    advance();
+  };
+
   // นับถอยหลังข้อละ 1 นาที
   useEffect(() => {
     if (answered || showGiveUp) return;
-    const t = setInterval(() => {
+    const tmr = setInterval(() => {
       setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
-    return () => clearInterval(t);
+    return () => clearInterval(tmr);
   }, [answered, showGiveUp, index]);
 
-  // เสียงเตือนเบาๆ เมื่อใกล้หมดเวลา และนับเป็นตอบผิดเมื่อหมดเวลา
   useEffect(() => {
     if (answered || showGiveUp) return;
     if (timeLeft > 0 && timeLeft <= 10) playTick(timeLeft <= 3);
@@ -201,16 +274,16 @@ export default function Questions({
     stopSpeech();
   }, []);
 
-  // จอเล็ก: เลื่อนให้เห็นคำด่าและปุ่มข้อต่อไป
   useEffect(() => {
     if (!answered || showGiveUp) return;
-    const t = setTimeout(() => {
+    const tmr = setTimeout(() => {
       nextBtn.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }, 320);
-    return () => clearTimeout(t);
+    return () => clearTimeout(tmr);
   }, [answered, showGiveUp]);
 
   const optionClass = (i) => {
+    if (eliminated.includes(i)) return "option eliminated";
     if (!answered) return "option";
     if (i === q.answer) return "option right";
     return i === picked ? "option wrong" : "option dim";
@@ -225,6 +298,21 @@ export default function Questions({
   return (
     <>
       <section className="card quiz-card" ref={card}>
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              key={toast.id}
+              className={`float-toast ${toast.kind}`}
+              initial={{ opacity: 0, y: 12, scale: 0.7 }}
+              animate={{ opacity: 1, y: -16, scale: 1 }}
+              exit={{ opacity: 0, y: -38, scale: 0.9 }}
+              transition={{ type: "spring", stiffness: 360, damping: 18 }}
+            >
+              {toast.text}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {isFriends && (
           <div className="player-banner">
             <span className="player-chip">
@@ -263,13 +351,24 @@ export default function Questions({
           <div className="meta-left">
             <span className="step-pill">{t.stepPrefix} {index + 1} / {questions.length}</span>
             <span className="score-pill">{quiz.scoreLabel} {score}</span>
+            {combo >= 2 && (
+              <motion.span
+                key={combo}
+                className="combo-pill"
+                initial={{ scale: 0.5, rotate: -10 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 14 }}
+              >
+                🔥 x{combo}
+              </motion.span>
+            )}
           </div>
 
           <motion.span
             className={urgent ? "timer-pill urgent" : "timer-pill"}
             animate={urgent ? { scale: [1, 1.07, 1] } : { scale: 1 }}
             transition={urgent ? { duration: 0.55, repeat: Infinity } : { duration: 0.2 }}
-            aria-label={`เหลือเวลา ${timeLeft} วินาที`}
+            aria-label={`${timeLeft}s`}
           >
             <StopwatchIcon />
             {timeLeft} {quiz.timeUnit}
@@ -279,25 +378,30 @@ export default function Questions({
         <div className="timer-bar" aria-hidden="true">
           <div
             className={urgent ? "timer-fill urgent" : "timer-fill"}
-            style={{ transform: `scaleX(${timeLeft / timeLimit})` }}
+            style={{ transform: `scaleX(${Math.min(1, timeLeft / timeLimit)})` }}
           />
         </div>
 
-        <div className="streak-row" aria-label={`${quiz.streakLabel} ${wrongStreak} จาก ${wrongStreakLimit}`}>
-          <span className="streak-label">{quiz.streakLabel}</span>
-          <div className="streak-dots">
-            {Array.from({ length: wrongStreakLimit }).map((_, i) => (
-              <span
-                key={i}
-                className={
-                  i < wrongStreak
-                    ? wrongStreak === wrongStreakLimit - 1
-                      ? "streak-dot active pulse"
-                      : "streak-dot active"
-                    : "streak-dot"
-                }
-              />
-            ))}
+        <div className="quiz-subrow">
+          <div className="mini-head-wrap">
+            <Head mode={headMode} size={52} />
+          </div>
+          <div className="streak-row" aria-label={`${quiz.streakLabel} ${wrongStreak}/${wrongStreakLimit}`}>
+            <span className="streak-label">{quiz.streakLabel}</span>
+            <div className="streak-dots">
+              {Array.from({ length: wrongStreakLimit }).map((_, i) => (
+                <span
+                  key={i}
+                  className={
+                    i < wrongStreak
+                      ? wrongStreak === wrongStreakLimit - 1
+                        ? "streak-dot active pulse"
+                        : "streak-dot active"
+                      : "streak-dot"
+                  }
+                />
+              ))}
+            </div>
           </div>
         </div>
 
@@ -313,8 +417,42 @@ export default function Questions({
             <h1 className="question">{q.question}</h1>
             <HintArt name={q.hint} label={quiz.hintLabel} />
 
+            {/* แถบตัวช่วย Power-ups */}
+            {!answered && (
+              <div className="powerup-row">
+                <button
+                  type="button"
+                  className="power-btn"
+                  disabled={usedPower.cut || coins < POWER_UP_COSTS.cut}
+                  onClick={useCut}
+                >
+                  <span>✂️ {t.powerCut}</span>
+                  <small>🪙{POWER_UP_COSTS.cut}</small>
+                </button>
+                <button
+                  type="button"
+                  className="power-btn"
+                  disabled={usedPower.time || coins < POWER_UP_COSTS.time}
+                  onClick={useTime}
+                >
+                  <span>⏱ {t.powerTime}</span>
+                  <small>🪙{POWER_UP_COSTS.time}</small>
+                </button>
+                <button
+                  type="button"
+                  className="power-btn"
+                  disabled={coins < POWER_UP_COSTS.skip}
+                  onClick={useSkip}
+                >
+                  <span>⏭ {t.powerSkip}</span>
+                  <small>🪙{POWER_UP_COSTS.skip}</small>
+                </button>
+              </div>
+            )}
+
             <div className="options">
               {q.choices.map((c, i) => {
+                const isElim = eliminated.includes(i);
                 const isRight = answered && i === q.answer;
                 const isWrongPick = answered && i === picked && i !== q.answer;
                 return (
@@ -322,8 +460,9 @@ export default function Questions({
                     key={c}
                     className={optionClass(i)}
                     onClick={() => choose(i)}
-                    aria-disabled={answered}
-                    whileTap={answered ? undefined : { y: 3 }}
+                    disabled={isElim}
+                    aria-disabled={answered || isElim}
+                    whileTap={answered || isElim ? undefined : { y: 3 }}
                   >
                     <span className={isRight ? "keycap right" : isWrongPick ? "keycap wrong" : "keycap"}>
                       {isRight ? <CheckIcon /> : isWrongPick ? <CrossIcon /> : KEYS[i]}

@@ -1,3 +1,5 @@
+import { motion } from "motion/react";
+
 // ภาพคำใบ้สไตล์การ์ตูนเข้าชุดกับ Head.jsx (ชุดคำถามความรู้รอบตัว 20 ข้อ)
 const INK = "#1c2456";
 const SUN = "#ffcf33";
@@ -229,13 +231,24 @@ function Art({ name }) {
 
 export default function HintArt({ name, label }) {
   return (
-    <div className="hint-box">
+    <motion.div
+      className="hint-box"
+      initial={{ scale: 0.88, opacity: 0, y: 8 }}
+      animate={{ scale: 1, opacity: 1, y: 0 }}
+      transition={{ type: "spring", stiffness: 280, damping: 20 }}
+    >
       <span className="hint-tag">{label}</span>
-      <svg className="hint-svg" viewBox="0 0 180 100" aria-hidden="true">
+      <motion.svg
+        className="hint-svg"
+        viewBox="0 0 180 100"
+        aria-hidden="true"
+        animate={{ y: [0, -3, 0] }}
+        transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+      >
         <g stroke={INK} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
           <Art name={name} />
         </g>
-      </svg>
-    </div>
+      </motion.svg>
+    </motion.div>
   );
 }

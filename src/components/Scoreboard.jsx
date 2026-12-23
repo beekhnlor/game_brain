@@ -2,6 +2,7 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import { playClick } from "../sound.js";
 import { buildScoreShareUrl, rankPlayers } from "../utils/roomSync.js";
+import { downloadScoreCard } from "../utils/shareCard.js";
 import { getText } from "../i18n.js";
 import { CopyIcon, TrophyIcon } from "./Icons.jsx";
 
@@ -42,9 +43,12 @@ export function ScoreboardTable({ players = [], highlightId, t: tProp }) {
   );
 }
 
-export default function Scoreboard({ room, lastPlayer, onRematch, onHome, t: tProp }) {
+export default function Scoreboard({ room, lastPlayer, level = 1, bestCombo = 0, theme = "sun", onRematch, onHome, t: tProp }) {
   const t = tProp || getText("th");
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedCard, setSavedCard] = useState(false);
+
   const ranked = rankPlayers(room?.players || []);
   const winner = ranked[0];
   const loser = ranked.length > 1 ? ranked[ranked.length - 1] : null;
@@ -74,6 +78,26 @@ export default function Scoreboard({ room, lastPlayer, onRematch, onHome, t: tPr
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const handleSaveCard = async () => {
+    if (!sharePlayer || saving) return;
+    playClick();
+    setSaving(true);
+    await downloadScoreCard({
+      brand: t.brand,
+      playerName: sharePlayer.name,
+      score: sharePlayer.score,
+      total: sharePlayer.total,
+      rankLabel: winner?.id === sharePlayer.id ? `${t.winnerPrefix} ${sharePlayer.name}` : `${t.roomPrefix} ${room?.code}`,
+      bestCombo,
+      level,
+      theme,
+      subtitle: `${t.roomPrefix} ${room?.code}`,
+    });
+    setSaving(false);
+    setSavedCard(true);
+    setTimeout(() => setSavedCard(false), 2000);
+  };
+
   return (
     <section className="card lb-card">
       <div className="lb-hero">
@@ -96,12 +120,17 @@ export default function Scoreboard({ room, lastPlayer, onRematch, onHome, t: tPr
       <ScoreboardTable players={ranked} highlightId={lastPlayer?.id} t={t} />
 
       <div className="lb-actions">
+        {sharePlayer && (
+          <button type="button" className="mini-btn alt copy-share" onClick={handleSaveCard} disabled={saving}>
+            📸 {saving ? t.savingCard : savedCard ? t.cardSaved : t.saveCardBtn}
+          </button>
+        )}
         {shareUrl && (
           <div className="share-row">
             <a className="btn btn-yes wa-btn" href={waLink} target="_blank" rel="noreferrer">
               {t.shareWa}
             </a>
-            <button type="button" className="mini-btn alt copy-share" onClick={copyShare}>
+            <button type="button" className="mini-btn copy-share" onClick={copyShare}>
               <CopyIcon />
               {copied ? t.copied : t.copyScoreLink}
             </button>

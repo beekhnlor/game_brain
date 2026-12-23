@@ -16,13 +16,16 @@ import { ArrowLeftIcon, CopyIcon, ShuffleIcon, TrophyIcon, UsersIcon } from "./I
 
 const COUNTS = [10, 15, 20];
 
-const friendlyError = (err) => {
-  const msg = err?.message || "";
+const friendlyError = (err, t) => {
+  const msg = String(err?.message || "");
   if (msg.includes("relation") || msg.includes("does not exist")) {
     return "ยังไม่พบตารางใน Supabase — กรุณากด Run โค้ด SQL ใน SQL Editor ก่อนนะครับ";
   }
   if (msg.includes("permission denied")) {
     return "สิทธิ์การเข้าถึงตารางยังไม่เปิด — กรุณากด Run โค้ด SQL ที่มีคำสั่ง grant อีกครั้ง";
+  }
+  if (/failed to fetch|network|timeout/i.test(msg)) {
+    return t?.networkRetryMsg || "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ชั่วคราว ลองอีกครั้งนะครับ";
   }
   return msg || "Connection failed. Please try again.";
 };
@@ -65,7 +68,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
       setIsHost(true);
       setLocalPlayerIds([player.id]);
     } catch (err) {
-      setError(friendlyError(err));
+      setError(friendlyError(err, t));
     } finally {
       setBusy(false);
     }
@@ -86,7 +89,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
       setCount(joined.count || count);
       setLocalPlayerIds([player.id]);
     } catch (err) {
-      setError(friendlyError(err));
+      setError(friendlyError(err, t));
     } finally {
       setBusy(false);
     }
@@ -105,7 +108,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
       setLocalPlayerIds((ids) => [...ids, player.id]);
       setFriendName("");
     } catch (err) {
-      setError(friendlyError(err));
+      setError(friendlyError(err, t));
     } finally {
       setBusy(false);
     }
@@ -119,7 +122,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
       if (updated) setRoom(updated);
       setLocalPlayerIds((ids) => ids.filter((id) => id !== pid));
     } catch (err) {
-      setError(friendlyError(err));
+      setError(friendlyError(err, t));
     }
   };
 
@@ -131,7 +134,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
         const updated = await updateRoomCount(room.code, n);
         if (updated) setRoom(updated);
       } catch (err) {
-        setError(friendlyError(err));
+        setError(friendlyError(err, t));
       }
     }
   };
@@ -165,7 +168,7 @@ export default function FriendsLobby({ initialCode = "", initialCount = 10, onBa
       if (!queue.length) return;
       await onStartGame({ room: latest, queue, asGuest: !isHost });
     } catch (err) {
-      setError(friendlyError(err));
+      setError(friendlyError(err, t));
     } finally {
       setBusy(false);
     }
