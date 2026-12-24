@@ -23,6 +23,7 @@ import {
   stopSpeech,
 } from "./sound.js";
 import { buildShuffledQuiz } from "./utils/shuffle.js";
+import { buildPlayQuiz, roomQuizSeed } from "./utils/questionGen.js";
 import {
   fetchRoom,
   mergeExternalScore,
@@ -75,6 +76,8 @@ export default function App() {
   const [playQueue, setPlayQueue] = useState([]);
   const [turnIdx, setTurnIdx] = useState(0);
   const [turnQuestions, setTurnQuestions] = useState([]);
+  const [soloQuestions, setSoloQuestions] = useState([]);
+  const [friendsQuiz, setFriendsQuiz] = useState([]);
   const [lastPlayer, setLastPlayer] = useState(null);
 
   const t = getText(lang);
@@ -180,6 +183,8 @@ export default function App() {
     setSoloTime(0);
     setGlobalPosted(false);
     setLastReward(null);
+    const quiz = buildPlayQuiz({ count: config.soloCount || 20 });
+    setSoloQuestions(buildShuffledQuiz(quiz, quiz.length));
     setStage("questions");
   };
 
@@ -198,7 +203,13 @@ export default function App() {
     setRoom(freshRoom);
     setPlayQueue(queue);
     setTurnIdx(0);
-    setTurnQuestions(buildShuffledQuiz(config.questions, freshRoom.count));
+    const quiz = buildPlayQuiz({
+      count: freshRoom.count,
+      seed: roomQuizSeed(freshRoom),
+      markSeen: false,
+    });
+    setFriendsQuiz(quiz);
+    setTurnQuestions(buildShuffledQuiz(quiz, quiz.length));
     setStage("friends_play");
   };
 
@@ -265,7 +276,10 @@ export default function App() {
   const startNextTurn = () => {
     playClick();
     setTurnIdx((i) => i + 1);
-    setTurnQuestions(buildShuffledQuiz(config.questions, room?.count || 10));
+    const quiz = friendsQuiz.length
+      ? friendsQuiz
+      : buildPlayQuiz({ count: room?.count || 10, seed: roomQuizSeed(room), markSeen: false });
+    setTurnQuestions(buildShuffledQuiz(quiz, quiz.length));
     setStage("friends_play");
   };
 
@@ -287,7 +301,7 @@ export default function App() {
     await submitSoloGlobalScore({
       name: clean,
       score,
-      total: config.questions.length,
+      total: soloQuestions.length || config.soloCount,
       totalTime: soloTime,
     });
     setGlobalPosted(true);
@@ -301,12 +315,12 @@ export default function App() {
       brand: t.brand,
       playerName: profile.name || globalName || "Player",
       score,
-      total: config.questions.length,
+      total: soloQuestions.length || config.soloCount,
       rankLabel: rank.label,
       bestCombo: profile.bestCombo,
       level: lv.level,
       theme: profile.theme,
-      subtitle: `${t.result.score} ${score}/${config.questions.length}`,
+      subtitle: `${t.result.score} ${score}/${soloQuestions.length || config.soloCount}`,
     });
     setSavingCard(false);
   };
@@ -393,7 +407,7 @@ export default function App() {
           >
             <div className="room-card-head">
               <UserIcon />
-              <span className="room-pill">{config.questions.length} {t.countUnit}</span>
+              <span className="room-pill">{config.soloCount} {t.countUnit}</span>
             </div>
             <h2>{t.soloTitle}</h2>
             <p>{t.soloDesc}</p>
@@ -467,12 +481,13 @@ export default function App() {
     ),
     questions: (
       <Questions
+        customQuestions={soloQuestions}
         onDone={(points, totalTime, meta = {}) => {
           setScore(points);
           setSoloTime(totalTime || 0);
           const reward = recordGameResult(profile, {
             score: points,
-            total: config.questions.length,
+            total: soloQuestions.length || config.soloCount,
             maxCombo: meta.maxCombo || 0,
             coinsEarned: meta.coinsEarned || 0,
           });
@@ -508,7 +523,7 @@ export default function App() {
         </motion.h1>
 
         <div className="result-stats">
-          <p className="score">{t.result.score} {score}/{config.questions.length}</p>
+          <p className="score">{t.result.score} {score}/{soloQuestions.length || config.soloCount}</p>
           <span className="rank-badge">{rank.label}</span>
 
           {lastReward && (

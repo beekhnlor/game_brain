@@ -280,6 +280,7 @@ export const resetRoomScores = async (code, count) => {
       ...room,
       count: nextCount,
       status: "playing",
+      quizSeed: `${cleanCode}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       players: room.players.map((p) => ({
         ...p, score: 0, answered: 0, total: nextCount, totalTime: 0, finished: false, updatedAt: Date.now(),
       })),

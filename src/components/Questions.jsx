@@ -29,7 +29,7 @@ export default function Questions({
   const { questions: defaultQuestions, timeLimit, wrongStreakLimit } = config;
   const t = tProp || getText(lang);
   const { praises, quiz } = t;
-  const questions = customQuestions || defaultQuestions;
+  const questions = customQuestions?.length ? customQuestions : defaultQuestions;
   const isFriends = Boolean(roomCode);
 
   const [index, setIndex] = useState(0);
